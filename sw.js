@@ -1,4 +1,4 @@
-const CACHE='lairs-fi-v17';
+const CACHE='lairs-fi-v18';
 const ASSETS=['./','./index.html','./style.css','./app.js','./engine.js','./cards.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('lairs-fi-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
