@@ -64,7 +64,7 @@ function enter(g,p,to,wasKnown,who){p.pos=to;p.visits[to]=(p.visits[to]||0)+1;re
  if(['monster','trap'].includes(c.type)&&!wasKnown){fatigue(g,p,c.type==='trap',who);if(p.fatiguePending)p.fatiguePending.notice=c.type;note(g,'Yllätysisku! Kaksi energiakuutiota uupuu, jos mahdollista.');}
  if(c.type==='chest'){p.chests++;p.treasures.push(draw(g));p.pending='treasure';c.type='empty';c.remnant='chest-opened';reveal(p,to);note(g,'Arkku avattu: sait sokkonoston. Valitse vielä yksi yhteisistä aarteista.');}
 }
-export function pathKnown(p,target){const q=[[p.pos]],seen=new Set([p.pos]);for(const path of q){const a=path.at(-1);if(a===target)return path;for(const b of adjacent(a))if(p.known[a]&&!p.known[a].walls.includes(edge(a,b))&&p.known[b]&&!seen.has(b)){if(a!==p.pos&&p.known[a].type!=='empty')continue;seen.add(b);q.push([...path,b]);}}return null;}
+export function pathKnown(p,target,throughFeatures=false){const q=[[p.pos]],seen=new Set([p.pos]);for(const path of q){const a=path.at(-1);if(a===target)return path;for(const b of adjacent(a))if(p.known[a]&&!p.known[a].walls.includes(edge(a,b))&&p.known[b]&&!seen.has(b)){if(a!==p.pos&&p.known[a].type!=='empty'&&!throughFeatures)continue;seen.add(b);q.push([...path,b]);}}return null;}
 export function actionState(g,who,type,arg){
  const p=g.players[who],no=reason=>({enabled:false,reason}),yes={enabled:true,reason:''};
  if(g.phase!=='playing')return no('Retki on päättynyt.');
@@ -87,6 +87,14 @@ export function actionState(g,who,type,arg){
  if(type==='hustle')return !p.hustle&&!hasKind(p,'quick')&&units(p)<2?no('Ryntäykseen tarvitaan nopeuskuutio tai kaksi energiaa.'):target(near,'Tuohon suuntaan ei pääse.');
  if(type==='backtrack'){
   if(!hasKind(p,'quick'))return no('Paluuseen tarvitaan nopeuskuutio.');
+  if(arg!==undefined){
+   if(arg===p.pos)return no('Olet jo tässä ruudussa.');
+   if(!p.known[arg])return no('Paluu onnistuu vain tutkittuun ruutuun.');
+   if(pathKnown(p,arg)?.length>1)return yes;
+   const blocked=pathKnown(p,arg,true)?.slice(1,-1).find(i=>p.known[i].type!=='empty');
+   if(blocked!==undefined){const feature={start:'lähtö',exit:'uloskäynti',chest:'arkku',monster:'hirviö',trap:'ansa'}[p.known[blocked].type]||'kohde';return no(`Paluu pysähtyy ruutuun ${coord(blocked)} (${feature}). Sen läpi ei voi palata kauemmas.`);}
+   return no('Seinät tai tutkimattomat ruudut katkaisevat paluureitin.');
+  }
   return target(Object.keys(p.known).map(Number).filter(i=>i!==p.pos&&pathKnown(p,i)?.length>1),'Tunnettua paluureittiä ei ole.');
  }
  if(type==='peerMove')return p.peerTarget!=null&&near.includes(p.peerTarget)?yes:no('Ei kurkistuksen jälkeistä ilmaista siirtoa.');
