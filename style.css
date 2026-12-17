@@ -51,3 +51,7 @@ dialog:has(.treasure-choice-layout){width:min(1160px,calc(100vw - 32px))}.treasu
 @media (min-width:900px) and (orientation:landscape) and (max-height:720px){
  .control-panel>.energy-note{display:none}.energy-key{margin-bottom:10px}.control-panel>.wide{margin-top:6px}.action-hint{margin:8px 0}.notice{padding:7px;margin-top:8px;font-size:.7rem;line-height:1.35}.turn-title h2{font-size:1.05rem}
 }
+
+.encounter-open{flex:none;color:var(--gold);margin-top:5px}.fatigue-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:20px}.fatigue-choices button{display:flex;align-items:center;gap:12px;text-align:left;font-size:.8rem}.fatigue-choices .cube{flex-shrink:0}.encounter-dialog .check-controls{margin-top:18px}.encounter-dialog>p{font-size:.875rem}
+@media(max-width:500px){.fatigue-choices{grid-template-columns:1fr}}
+@media (min-width:900px) and (orientation:landscape) and (max-height:720px){.action{padding:6px;min-height:44px}.action small{font-size:.58rem;line-height:1.3}}

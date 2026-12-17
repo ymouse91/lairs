@@ -32,7 +32,7 @@ const cardById=id=>CARDS.find(c=>c.id===id);
 export function player(d){return {dungeon:structuredClone(d),pos:d.start,known:{},located:{},cubes:['basic','basic','basic','basic','quick','perception'].map(kind=>({kind,state:'spent'})),treasures:[],chests:0,monsters:0,traps:0,exited:false,turn:0,visits:{},pending:null,hustle:0,roll:[]};}
 export function reveal(p,i){p.known[i]={walls:adjacent(i).filter(j=>!linked(p.dungeon,i,j)).map(j=>edge(i,j)),type:p.dungeon.cells[i].type,...(p.dungeon.cells[i].remnant?{remnant:p.dungeon.cells[i].remnant}:{})};delete p.located[i];}
 export function refresh(p){for(const c of p.cubes)c.state=c.state==='spent'?'fresh':c.state==='fatigued'?'spent':c.state;p.turn++;}
-export function createGame(mode='solo',seed='LAIRS',own=null,limit=20){const deck=shuffled(CARDS.flatMap(c=>Array(c.copies).fill(c.id)),random(seed+':cards'));
+export function createGame(mode='solo',seed='LAIRS',own=null,limit=16){const deck=shuffled(CARDS.flatMap(c=>Array(c.copies).fill(c.id)),random(seed+':cards'));
  const g={version:1,mode,seed,limit,activePlayer:0,players:[player(generateDungeon(seed+':lair')),player(own||generateDungeon(seed+':own'))],deck,market:[],discard:[],log:[],phase:'playing',firstExit:null,turn:0,rngState:Math.floor(random(seed+':dice')()*4294967296),outcome:null};
  for(let i=0;i<3;i++)g.market.push(g.deck.pop());for(const p of g.players)reveal(p,p.pos);refresh(g.players[0]);note(g,'Retki alkaa. Lähtöruutu on '+coord(g.players[0].pos)+'.');return g;
 }
@@ -50,14 +50,18 @@ function hasKind(p,kind){return p.cubes.some(c=>c.kind===kind&&['fresh','conserv
 function spend(p,n,kind=null){if(kind){const c=p.cubes.find(c=>c.kind===kind&&['fresh','conserved'].includes(c.state));if(!c)return false;c.state=c.state==='conserved'?'fresh':'spent';return true;}
  if(units(p)<n)return false;for(let j=0;j<n;j++){const c=[...p.cubes].sort((a,b)=>(a.kind==='basic'?0:1)-(b.kind==='basic'?0:1)).find(c=>['fresh','conserved'].includes(c.state));c.state=c.state==='conserved'?'fresh':'spent';}return true;}
 function cost(p,n,kind){return kind&&hasKind(p,kind)?spend(p,1,kind):spend(p,n);}
-function fatigue(p,freshOnly=false){for(let i=0;i<2;i++){let c=p.cubes.find(c=>freshOnly?['fresh','conserved'].includes(c.state):c.state!=='fatigued');if(!c)c=p.cubes.find(c=>c.state!=='fatigued');if(c)c.state='fatigued';}}
+export function fatigueChoices(p){const available=p.cubes.map((c,i)=>i).filter(i=>p.cubes[i].state!=='fatigued');if(p.fatiguePending?.freshOnly){const fresh=available.filter(i=>['fresh','conserved'].includes(p.cubes[i].state));if(fresh.length)return fresh;}return available;}
+function fatigue(g,p,freshOnly=false,who=0){
+ if(g.chooseFatigue&&(g.mode==='hotseat'||who===0)){const n=Math.min(2,p.cubes.filter(c=>c.state!=='fatigued').length);if(n)p.fatiguePending={remaining:n,freshOnly};return;}
+ for(let i=0;i<2;i++){const available=p.cubes.filter(c=>c.state!=='fatigued'),fresh=available.filter(c=>['fresh','conserved'].includes(c.state)),pool=freshOnly&&fresh.length?fresh:available;const rank=c=>({spent:0,fresh:1,conserved:2}[c.state])*10+(c.kind==='basic'?0:1);pool.sort((a,b)=>rank(a)-rank(b));if(pool[0])pool[0].state='fatigued';}
+}
 export function eligible(p){return p.chests>=3||p.monsters>=3||(p.chests>=2&&p.monsters>=2);}
 const hazard=p=>['monster','trap'].includes(p.dungeon.cells[p.pos].type);
 function draw(g){if(!g.deck.length&&g.discard.length)g.deck=shuffled(g.discard.splice(0),()=>rollRandom(g));return g.deck.pop();}
 function enter(g,p,to,wasKnown,who){p.pos=to;p.visits[to]=(p.visits[to]||0)+1;reveal(p,to);const c=p.dungeon.cells[to];const prefix=playerName(g,who);
  note(g,`${prefix}: ${coord(to)}${c.type==='empty'?' – tyhjä kammio.':c.type==='monster'?' – nälkäinen limamöykky!':c.type==='trap'?' – liukas kuilu!':c.type==='chest'?' – aarrearkku.':c.type==='exit'?' – uloskäynti.':' – lähtö.'}`);
  p.forcedCheck=['monster','trap'].includes(c.type)&&wasKnown;
- if(['monster','trap'].includes(c.type)&&!wasKnown){fatigue(p,c.type==='trap');note(g,'Yllätysisku! Kaksi energiakuutiota uupuu, jos mahdollista.');}
+ if(['monster','trap'].includes(c.type)&&!wasKnown){fatigue(g,p,c.type==='trap',who);note(g,'Yllätysisku! Kaksi energiakuutiota uupuu, jos mahdollista.');}
  if(c.type==='chest'){p.chests++;p.treasures.push(draw(g));p.pending='treasure';c.type='empty';c.remnant='chest-opened';reveal(p,to);note(g,'Arkku avattu: sait sokkonoston. Valitse vielä yksi yhteisistä aarteista.');}
 }
 export function pathKnown(p,target){const q=[[p.pos]],seen=new Set([p.pos]);for(const path of q){const a=path.at(-1);if(a===target)return path;for(const b of adjacent(a))if(p.known[a]&&!p.known[a].walls.includes(edge(a,b))&&p.known[b]&&!seen.has(b)){if(a!==p.pos&&p.known[a].type!=='empty')continue;seen.add(b);q.push([...path,b]);}}return null;}
@@ -65,6 +69,7 @@ export function actionState(g,who,type,arg){
  const p=g.players[who],no=reason=>({enabled:false,reason}),yes={enabled:true,reason:''};
  if(g.phase!=='playing')return no('Retki on päättynyt.');
  if(g.mode==='hotseat'&&who!==g.activePlayer)return no('Toisen pelaajan vuoro.');
+ if(p.fatiguePending)return type==='fatigue'&&(arg===undefined||fatigueChoices(p).includes(arg))?yes:no('Valitse ensin uupuvat kuutiot.');
  if(p.forcedCheck&&type!=='check')return no('Tunnettuun vaaraan astuminen vaatii ensin välittömän taistelun tai ansan purkamisen.');
  if(type==='end')return p.pending?no('Valitse ensin arkusta saamasi toinen aarre.'):yes;
  if(p.exited)return no('Olet jo poistunut luolastosta.');
@@ -101,12 +106,13 @@ export function actionState(g,who,type,arg){
  return no('Tuntematon toiminto.');
 }
 export function act(g,who,type,arg){const availability=actionState(g,who,type,arg);if(!availability.enabled)return availability.reason;const p=g.players[who];if(g.phase!=='playing'||p.exited)return 'Retki on päättynyt.';if(p.pending&&type!=='treasure')return 'Valitse ensin arkusta saamasi toinen aarre.';
+ if(type==='fatigue'){if(!p.fatiguePending||!fatigueChoices(p).includes(arg))return 'Valitse uupuva kuutio.';p.cubes[arg].state='fatigued';if(--p.fatiguePending.remaining===0)p.fatiguePending=null;return null;}
  if(type==='treasure'){if(p.pending!=='treasure'||!Number.isInteger(arg)||!g.market[arg])return 'Valitse tarjolla oleva aarre.';const id=g.market[arg];p.treasures.push(id);const next=draw(g);if(next)g.market[arg]=next;else g.market.splice(arg,1);p.pending=null;note(g,`${playerName(g,who)} valitsi aarteen: ${cardById(id).title}.`);return null;}
  if(type==='move'||type==='peer'||type==='hustle'){
   if(!adjacent(p.pos).includes(arg)||!linked(p.dungeon,p.pos,arg))return 'Tuohon suuntaan ei pääse.';
   if(type==='peer'&&p.known[arg])return p.known[arg].type==='chest'?`Arkku ruudussa ${coord(arg)} on jo löydetty. Valitse Askel ja astu sen ruutuun avataksesi sen.`:`Ruutu ${coord(arg)} on jo tutkittu. Valitse Askel siirtyäksesi sinne; kurkistus on vain tuntemattomiin ruutuihin.`;
   if(type==='hustle'&&!p.hustle){if(!cost(p,2,'quick'))return 'Ryntäykseen tarvitaan nopeuskuutio tai kaksi energiaa.';p.hustle=3;}
-  if(type!=='hustle'){p.hustle=0;if(!cost(p,type==='peer'?2:1,type==='peer'?'perception':null))return 'Energia ei riitä.';}
+  if(type!=='hustle'){if(!cost(p,type==='peer'?2:1,type==='peer'?'perception':null))return 'Energia ei riitä.';p.hustle=0;}
   if(type==='peer'){const mustMove=hazard(p);reveal(p,arg);p.peerTarget=mustMove?null:arg;note(g,`${playerName(g,who)} kurkisti ruutuun ${coord(arg)}.`);if(mustMove)enter(g,p,arg,true,who);return null;}
   const known=!!p.known[arg],stopsHustle=p.dungeon.cells[arg].type!=='empty';enter(g,p,arg,known,who);p.peerTarget=null;if(type==='hustle'){p.hustle--;if(stopsHustle)p.hustle=0;}return null;
  }
@@ -116,7 +122,7 @@ export function act(g,who,type,arg){const availability=actionState(g,who,type,ar
   if(!hazard(p))return 'Tässä ruudussa ei ole vaaraa.';if(!Number.isInteger(arg)||arg<0||arg>units(p))return 'Valitse käytettävien noppien määrä.';spend(p,arg);p.forcedCheck=false;p.hustle=0;p.peerTarget=null;
   const c=p.dungeon.cells[p.pos],t=c.type,target=t==='monster'?c.hp:5;p.roll=Array.from({length:arg},()=>[1,2,2,3,3,4][Math.floor(rollRandom(g)*6)]);const total=p.roll.reduce((a,b)=>a+b,0),ok=arg>0&&total>=target;
   note(g,`${playerName(g,who)} heitti ${p.roll.join(' + ')||'0'} = ${total} (tavoite ${target}). ${ok?'Onnistui!':'Epäonnistui.'}`);
-  if(ok){if(t==='monster')p.monsters++;else p.traps++;c.type='empty';c.remnant=t==='monster'?'monster-defeated':'trap-disarmed';}else {fatigue(p,t==='trap');if(t==='monster')c.hp=Math.max(1,c.hp-total);else {c.type='empty';c.remnant='trap-triggered';}}reveal(p,p.pos);return null;
+  if(ok){if(t==='monster')p.monsters++;else p.traps++;c.type='empty';c.remnant=t==='monster'?'monster-defeated':'trap-disarmed';}else {fatigue(g,p,t==='trap',who);if(t==='monster')c.hp=Math.max(1,c.hp-total);else {c.type='empty';c.remnant='trap-triggered';}}reveal(p,p.pos);return null;
  }
  if(type==='ethereal'||type==='obsidian'){
   if(hazard(p))return 'Vaaran luona voit vain taistella, purkaa tai poistua.';if(!p.treasures.includes(type))return 'Et omista tätä aarretta.';
@@ -143,7 +149,7 @@ export function score(g,who){const p=g.players[who],n=p.treasures.length,first=g
  return {treasure:Math.max(0,best),monsters,exit,total:Math.max(0,best)+monsters+exit,selection};
 }
 export function finish(g,reason){g.phase='finished';g.handoff=false;const a=score(g,0),b=score(g,1);g.winner=a.total>b.total?0:a.total<b.total?1:g.firstExit;g.outcome=g.mode==='solo'?(reason==='exit'?'escaped':'timeout'):(a.total>b.total?'win':a.total<b.total?'loss':g.firstExit===0?'win':'loss');note(g,'Retki päättyi. Pisteet on laskettu parhaasta enintään neljän aarteen yhdistelmästä.');}
-export function aiTurn(g){const p=g.players[1];refresh(p);let guard=0;
+export function aiTurn(g){const p=g.players[1],before=JSON.stringify([p.pos,p.known,p.dungeon.cells,p.treasures]);refresh(p);let guard=0;
  while(g.phase==='playing'&&!p.exited&&guard++<120){
   if(p.pending){let best=-1,choice=0;for(let i=0;i<g.market.length;i++){p.treasures.push(g.market[i]);const v=score(g,1).total;p.treasures.pop();if(v>best){best=v;choice=i;}}act(g,1,'treasure',choice);continue;}
   if(p.dungeon.cells[p.pos].type==='exit'&&eligible(p)){act(g,1,'exit');break;}
@@ -166,9 +172,9 @@ export function aiTurn(g){const p=g.players[1];refresh(p);let guard=0;
   else if(route.length>2&&hasKind(p,'quick')){let last=1;while(last+1<route.length&&p.known[route[last]]?.type==='empty'&&p.known[route[last+1]])last++;if(last>1)act(g,1,'backtrack',route[last]);else act(g,1,'move',next);}
   else act(g,1,'move',next);
  }
- endEnergy(p);
+ endEnergy(p);g.aiStalled=before===JSON.stringify([p.pos,p.known,p.dungeon.cells,p.treasures])?(g.aiStalled||0)+1:0;
 }
-export function nextTurn(g){const who=g.mode==='hotseat'?g.activePlayer:0,p=g.players[who];if(p.forcedCheck)return 'Ratkaise ensin tunnettu vaara.';if(p.pending)return 'Valitse ensin aarre.';if(g.phase!=='playing')return null;endEnergy(p);
+export function nextTurn(g){const who=g.mode==='hotseat'?g.activePlayer:0,p=g.players[who];if(p.fatiguePending)return 'Valitse ensin uupuvat kuutiot.';if(p.forcedCheck)return 'Ratkaise ensin tunnettu vaara.';if(p.pending)return 'Valitse ensin aarre.';if(g.phase!=='playing')return null;endEnergy(p);
  if(g.mode==='hotseat'){if(g.firstExit!==null&&g.firstExit!==who){finish(g,'duel');return null;}g.activePlayer=1-who;g.handoff=true;refresh(g.players[g.activePlayer]);note(g,playerName(g,g.activePlayer)+': vuoro '+g.players[g.activePlayer].turn+'.');return null;}
  if(g.mode==='duel'){if(g.firstExit===1){finish(g,'duel');return null;}aiTurn(g);if(g.firstExit===0){finish(g,'duel');return null;}}
  else if(p.turn>=g.limit){finish(g,'timeout');return null;}
@@ -177,7 +183,7 @@ export function nextTurn(g){const who=g.mode==='hotseat'?g.activePlayer:0,p=g.pl
 export function autoEndTurn(g){
  if(g.phase!=='playing'||(g.mode==='hotseat'&&g.handoff))return false;
  const who=g.mode==='hotseat'?g.activePlayer:0,p=g.players[who];
- if(p.pending||p.forcedCheck||p.hustle>0||p.peerTarget!=null)return false;
+ if(p.pending||p.fatiguePending||p.forcedCheck||p.hustle>0||p.peerTarget!=null)return false;
  // A free declaration of exit is resolved before the movement's turn can end.
  if(!p.exited&&eligible(p)&&p.dungeon.cells[p.pos].type==='exit')return false;
  if(!p.exited&&units(p)>0)return false;
