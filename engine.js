@@ -61,7 +61,7 @@ function draw(g){if(!g.deck.length&&g.discard.length)g.deck=shuffled(g.discard.s
 function enter(g,p,to,wasKnown,who){p.pos=to;p.visits[to]=(p.visits[to]||0)+1;reveal(p,to);const c=p.dungeon.cells[to];const prefix=playerName(g,who);
  note(g,`${prefix}: ${coord(to)}${c.type==='empty'?' – tyhjä kammio.':c.type==='monster'?' – nälkäinen limamöykky!':c.type==='trap'?' – liukas kuilu!':c.type==='chest'?' – aarrearkku.':c.type==='exit'?' – uloskäynti.':' – lähtö.'}`);
  p.forcedCheck=['monster','trap'].includes(c.type)&&wasKnown;
- if(['monster','trap'].includes(c.type)&&!wasKnown){fatigue(g,p,c.type==='trap',who);note(g,'Yllätysisku! Kaksi energiakuutiota uupuu, jos mahdollista.');}
+ if(['monster','trap'].includes(c.type)&&!wasKnown){fatigue(g,p,c.type==='trap',who);if(p.fatiguePending)p.fatiguePending.notice=c.type;note(g,'Yllätysisku! Kaksi energiakuutiota uupuu, jos mahdollista.');}
  if(c.type==='chest'){p.chests++;p.treasures.push(draw(g));p.pending='treasure';c.type='empty';c.remnant='chest-opened';reveal(p,to);note(g,'Arkku avattu: sait sokkonoston. Valitse vielä yksi yhteisistä aarteista.');}
 }
 export function pathKnown(p,target){const q=[[p.pos]],seen=new Set([p.pos]);for(const path of q){const a=path.at(-1);if(a===target)return path;for(const b of adjacent(a))if(p.known[a]&&!p.known[a].walls.includes(edge(a,b))&&p.known[b]&&!seen.has(b)){if(a!==p.pos&&p.known[a].type!=='empty')continue;seen.add(b);q.push([...path,b]);}}return null;}
